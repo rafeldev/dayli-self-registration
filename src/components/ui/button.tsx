@@ -13,8 +13,9 @@ const buttonVariants = cva(
         danger: 'bg-[var(--danger)] text-white hover:bg-[var(--danger-strong)]',
       },
       size: {
-        default: 'h-11 px-4',
-        sm: 'h-9 px-3 text-xs',
+        default: 'h-11 min-h-11 px-4',
+        sm: 'h-10 min-h-10 px-3 text-xs',
+        icon: 'size-11 min-h-11 min-w-11 shrink-0 p-0',
       },
     },
     defaultVariants: {

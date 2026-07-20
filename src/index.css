@@ -31,12 +31,14 @@
 html {
   min-width: 320px;
   background: var(--background);
+  -webkit-tap-highlight-color: transparent;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: 100dvh;
+  overscroll-behavior-y: none;
   background:
     radial-gradient(circle at top, rgba(124, 58, 237, 0.08), transparent 32%),
     var(--background);
@@ -57,7 +59,7 @@ textarea {
 }
 
 #root {
-  min-height: 100vh;
+  min-height: 100dvh;
 }
 
 p,

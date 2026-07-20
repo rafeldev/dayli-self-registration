@@ -1,61 +1,142 @@
-import { useState } from 'react'
-import { loadStressRecords, saveStressRecords, sortStressRecords } from '../lib/storage'
+import { useCallback, useEffect, useState } from 'react'
+import { migrateLocalRecordsIfNeeded } from '../lib/migrate-local-records'
+import { sortStressRecords } from '../lib/storage'
+import { mapInputToRow, mapRowToRecord, supabase, type StressRecordRow } from '../lib/supabase'
 import type { StressRecord, StressRecordInput } from '../types/stress-record'
 
-export const useStressRecords = () => {
-  const [records, setRecords] = useState<StressRecord[]>(() => loadStressRecords())
+type UseStressRecordsOptions = {
+  userId: string | undefined
+}
 
-  const commit = (updater: (currentRecords: StressRecord[]) => StressRecord[]) => {
-    setRecords((currentRecords) => {
-      const nextRecords = sortStressRecords(updater(currentRecords))
-      saveStressRecords(nextRecords)
+export const useStressRecords = ({ userId }: UseStressRecordsOptions) => {
+  const [records, setRecords] = useState<StressRecord[]>([])
+  const [isLoading, setIsLoading] = useState(Boolean(userId))
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [migrationNotice, setMigrationNotice] = useState<string | null>(null)
 
-      return nextRecords
-    })
-  }
-
-  const createRecord = (input: StressRecordInput) => {
-    const now = new Date().toISOString()
-    const newRecord: StressRecord = {
-      id: crypto.randomUUID(),
-      createdAt: now,
-      updatedAt: now,
-      ...input,
+  const refreshRecords = useCallback(async () => {
+    if (!userId) {
+      setRecords([])
+      setIsLoading(false)
+      setMigrationNotice(null)
+      return
     }
 
-    commit((currentRecords) => [newRecord, ...currentRecords])
+    setIsLoading(true)
+    setErrorMessage(null)
+
+    try {
+      const migration = await migrateLocalRecordsIfNeeded(userId)
+
+      const { data, error } = await supabase
+        .from('stress_records')
+        .select('*')
+        .eq('user_id', userId)
+        .order('occurred_at', { ascending: false })
+
+      if (error) {
+        throw error
+      }
+
+      setRecords(sortStressRecords((data as StressRecordRow[]).map(mapRowToRecord)))
+
+      if (migration.migrated > 0) {
+        setMigrationNotice(`Se migraron ${migration.migrated} registros locales a tu cuenta.`)
+      }
+
+      return migration
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudieron cargar los registros.'
+      setErrorMessage(message)
+      setRecords([])
+      return undefined
+    } finally {
+      setIsLoading(false)
+    }
+  }, [userId])
+
+  useEffect(() => {
+    void refreshRecords()
+  }, [refreshRecords])
+
+  const createRecord = async (input: StressRecordInput) => {
+    if (!userId) {
+      throw new Error('Debes iniciar sesión para guardar registros.')
+    }
+
+    const now = new Date().toISOString()
+    const { data, error } = await supabase
+      .from('stress_records')
+      .insert({
+        ...mapInputToRow(input, userId),
+        created_at: now,
+        updated_at: now,
+      })
+      .select('*')
+      .single()
+
+    if (error) {
+      throw error
+    }
+
+    const newRecord = mapRowToRecord(data as StressRecordRow)
+    setRecords((current) => sortStressRecords([newRecord, ...current]))
 
     return newRecord
   }
 
-  const updateRecord = (recordId: string, input: StressRecordInput) => {
-    let updatedRecord: StressRecord | null = null
+  const updateRecord = async (recordId: string, input: StressRecordInput) => {
+    if (!userId) {
+      throw new Error('Debes iniciar sesión para editar registros.')
+    }
 
-    commit((currentRecords) =>
-      currentRecords.map((record) => {
-        if (record.id !== recordId) {
-          return record
-        }
+    const { data, error } = await supabase
+      .from('stress_records')
+      .update({
+        ...mapInputToRow(input, userId),
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', recordId)
+      .eq('user_id', userId)
+      .select('*')
+      .single()
 
-        updatedRecord = {
-          ...record,
-          ...input,
-          updatedAt: new Date().toISOString(),
-        }
+    if (error) {
+      throw error
+    }
 
-        return updatedRecord
-      }),
+    const updatedRecord = mapRowToRecord(data as StressRecordRow)
+    setRecords((current) =>
+      sortStressRecords(current.map((record) => (record.id === recordId ? updatedRecord : record))),
     )
 
     return updatedRecord
   }
 
-  const deleteRecord = (recordId: string) => {
-    commit((currentRecords) => currentRecords.filter((record) => record.id !== recordId))
+  const deleteRecord = async (recordId: string) => {
+    if (!userId) {
+      throw new Error('Debes iniciar sesión para eliminar registros.')
+    }
+
+    const { error } = await supabase
+      .from('stress_records')
+      .delete()
+      .eq('id', recordId)
+      .eq('user_id', userId)
+
+    if (error) {
+      throw error
+    }
+
+    setRecords((current) => current.filter((record) => record.id !== recordId))
   }
 
   return {
     records,
+    isLoading,
+    errorMessage,
+    migrationNotice,
+    refreshRecords,
     createRecord,
     updateRecord,
     deleteRecord,

@@ -9,7 +9,7 @@ import { Textarea } from '../ui/textarea'
 type RecordStepperProps = {
   record: StressRecord | null
   onClose: () => void
-  onSave: (input: StressRecordInput) => void
+  onSave: (input: StressRecordInput) => void | Promise<void>
 }
 
 const createInitialForm = (record: StressRecord | null): StressRecordInput => ({

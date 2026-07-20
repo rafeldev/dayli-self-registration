@@ -14,7 +14,7 @@ import {
 type DeleteRecordDialogProps = {
   record: StressRecord | null
   onClose: () => void
-  onConfirm: (recordId: string) => void
+  onConfirm: (recordId: string) => void | Promise<void>
 }
 
 export const DeleteRecordDialog = ({ record, onClose, onConfirm }: DeleteRecordDialogProps) => {
